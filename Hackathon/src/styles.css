@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  color-scheme: light dark;
+}
+* {
+  @apply border-gray-200 dark:border-gray-800;
+}
+body {
+  @apply bg-gray-50 text-gray-950 dark:bg-gray-900 dark:text-gray-200;
+}
+
+/* Override prose text colors for better readability */
+.prose {
+  @apply text-gray-900;
+}
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  @apply text-gray-900;
+}
+.prose p {
+  @apply text-gray-900;
+}
+.prose strong {
+  @apply text-gray-900;
+}
+.prose li {
+  @apply text-gray-900;
+}

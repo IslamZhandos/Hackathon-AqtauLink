@@ -1,0 +1,354 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = "postgresql://postgres:postgres@postgres/app" // hardcoded because it's an internal docker connection
+}
+
+// Complaint/Feedback model
+model Complaint {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  // Bilingual fields
+  titleRu     String
+  titleKk     String
+  descriptionRu String @db.Text
+  descriptionKk String @db.Text
+  
+  // Complaint details
+  category    String   // e.g., "roads", "lighting", "garbage", "parks", "other"
+  address     String
+  latitude    Float?
+  longitude   Float?
+  
+  // Photo attachments (stored in MinIO)
+  photoUrls   String[] // Array of URLs to photos in MinIO
+  
+  // Status tracking
+  status      String   @default("received") // "received", "in_progress", "completed"
+  
+  // User relation (optional for anonymous complaints)
+  userId      Int?
+  user        User?    @relation(fields: [userId], references: [id])
+  
+  // Admin response
+  adminCommentRu String? @db.Text
+  adminCommentKk String? @db.Text
+  respondedAt    DateTime?
+  
+  // Contact info (optional)
+  contactName  String?
+  contactPhone String?
+  contactEmail String?
+  
+  // Voting system
+  upvotes     Int      @default(0)
+  downvotes   Int      @default(0)
+  votes       ComplaintVote[]
+  notificationSentAt DateTime? // Track when 25-upvote notification was sent
+}
+
+// Complaint voting tracking
+model ComplaintVote {
+  id          Int       @id @default(autoincrement())
+  createdAt   DateTime  @default(now())
+  
+  complaintId Int
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  
+  userId      Int
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  voteType    String    // "upvote" or "downvote"
+  
+  @@unique([complaintId, userId])
+}
+
+// User model for authentication
+model User {
+  id           Int         @id @default(autoincrement())
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  
+  email        String      @unique
+  passwordHash String
+  role         String      @default("citizen") // "citizen" or "admin"
+  
+  // User profile
+  name         String?
+  phone        String?
+  
+  // Relations
+  complaints   Complaint[]
+  complaintVotes ComplaintVote[]
+  activityLogs   UserActivityLog[]
+  leaderboardEntries LeaderboardEntry[]
+  
+  // Rewards system relations
+  stats        UserStats?
+  achievements UserAchievement[]
+  pointsTransactions PointsTransaction[]
+}
+
+// User activity logging
+model UserActivityLog {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  actionType  String   // "LOGIN", "LOGOUT", "REGISTER", "COMPLAINT_CREATED", "VOTE_CAST"
+  ipAddress   String?
+  userAgent   String?
+  details     Json?    // Additional context
+  
+  @@index([userId])
+  @@index([actionType])
+}
+
+// Notification model for Smart Alert
+model Notification {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  // Bilingual content
+  titleRu     String
+  titleKk     String
+  contentRu   String   @db.Text
+  contentKk   String   @db.Text
+  
+  // Notification metadata
+  category    String   // "news", "warning", "event"
+  importance  String   @default("normal") // "low", "normal", "high"
+  district    String?  // Optional: specific district/area
+  
+  // Expiry
+  expiresAt   DateTime?
+  
+  // Publication status
+  published   Boolean  @default(true)
+}
+
+// Event model for Interactive Map (can use mock data initially)
+model Event {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  // Bilingual fields
+  titleRu     String
+  titleKk     String
+  descriptionRu String @db.Text
+  descriptionKk String @db.Text
+  
+  // Event details
+  type        String   // "event", "place", "initiative"
+  address     String
+  latitude    Float
+  longitude   Float
+  
+  // Event-specific fields
+  eventDate   DateTime?
+  contactInfo String?
+  websiteUrl  String?
+  
+  // Image
+  imageUrl    String?
+  
+  // Status
+  published   Boolean  @default(true)
+}
+
+// Game mode for different quiz types
+model GameMode {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  // Bilingual fields
+  nameRu      String
+  nameKk      String
+  descriptionRu String @db.Text
+  descriptionKk String @db.Text
+  
+  code        String   @unique // "recycling", "energy", "water", "pollution"
+  emoji       String
+  active      Boolean  @default(true)
+  
+  // Rewards
+  pointsPerQuestion Int @default(10)
+  bonusPointsOnCompletion Int @default(50)
+  
+  questions   QuizQuestion[]
+  leaderboardEntries LeaderboardEntry[]
+}
+
+// AI-generated quiz questions
+model QuizQuestion {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  gameModeId  Int
+  gameMode    GameMode @relation(fields: [gameModeId], references: [id], onDelete: Cascade)
+  
+  // Bilingual question text
+  questionRu  String   @db.Text
+  questionKk  String   @db.Text
+  
+  // Answer options (JSON array of bilingual options)
+  options     Json     // [{ textRu: "...", textKk: "..." }, ...]
+  
+  correctAnswerIndex Int // Index of correct answer in options array
+  
+  difficulty  String   @default("medium") // "easy", "medium", "hard"
+  
+  @@index([gameModeId])
+}
+
+// Game leaderboard
+model LeaderboardEntry {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  gameModeId  Int
+  gameMode    GameMode @relation(fields: [gameModeId], references: [id], onDelete: Cascade)
+  
+  score       Int
+  level       Int      @default(1)
+  
+  @@index([gameModeId, score])
+  @@index([userId])
+}
+
+// Achievement/Badge system
+model Achievement {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  // Bilingual fields
+  nameRu      String
+  nameKk      String
+  descriptionRu String @db.Text
+  descriptionKk String @db.Text
+  
+  // Achievement details
+  code        String   @unique // "first_complaint", "eco_warrior", "streak_7", etc.
+  category    String   // "engagement", "eco_challenges", "streaks", "community"
+  iconEmoji   String   // Emoji to display
+  pointsReward Int     @default(0)
+  
+  // Criteria (stored as JSON for flexibility)
+  criteria    Json     // { type: "complaint_count", value: 1 } or { type: "streak_days", value: 7 }
+  
+  active      Boolean  @default(true)
+  
+  userAchievements UserAchievement[]
+}
+
+// User's earned achievements
+model UserAchievement {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  achievementId Int
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, achievementId])
+  @@index([userId])
+}
+
+// User statistics and progress tracking
+model UserStats {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  userId      Int      @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Points system
+  totalPoints Int      @default(0)
+  
+  // Streaks
+  currentStreak Int    @default(0)
+  longestStreak Int    @default(0)
+  lastActivityDate DateTime?
+  
+  // Engagement metrics
+  complaintsCreated Int @default(0)
+  votesGiven       Int @default(0)
+  challengesCompleted Int @default(0)
+  
+  // Carbon footprint (estimated based on challenges)
+  carbonFootprintScore Float @default(0)
+}
+
+// Points transaction history
+model PointsTransaction {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  points      Int      // Can be positive or negative
+  reason      String   // "complaint_created", "challenge_completed", "vote_cast", "achievement_unlocked"
+  referenceId Int?     // ID of related entity (complaint, game, achievement)
+  referenceType String? // "complaint", "game", "achievement"
+  
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// Educational content - Articles
+model EducationalArticle {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Bilingual fields
+  titleRu     String
+  titleKk     String
+  contentRu   String   @db.Text // Markdown content
+  contentKk   String   @db.Text // Markdown content
+  excerptRu   String?  @db.Text // Short summary
+  excerptKk   String?  @db.Text
+  
+  // Article metadata
+  category    String   // "recycling", "energy", "water", "pollution", "biodiversity", "urban_planning"
+  imageUrl    String?
+  readingTimeMinutes Int @default(5)
+  
+  // Publication
+  published   Boolean  @default(false)
+  publishedAt DateTime?
+  
+  // Engagement
+  viewCount   Int      @default(0)
+}
+
+// Educational content - Quick Tips
+model SustainabilityTip {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  
+  // Bilingual fields
+  textRu      String   @db.Text
+  textKk      String   @db.Text
+  
+  category    String   // Same categories as articles
+  iconEmoji   String   @default("💡")
+  
+  active      Boolean  @default(true)
+}
